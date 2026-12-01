@@ -64,7 +64,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 12),
         ProfileOption(
-          icon: Icons.map,
+          icon: Icons.timer,
           label: 'Recordatorios',
           onTap: () => _open(const ReminderSettingsCard()),
         ),
