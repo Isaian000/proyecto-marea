@@ -6,6 +6,7 @@ import '../../../providers/theme_provider.dart';
 import '../../../widgets/diary_widgets.dart';
 import '../../../widgets/profile_widgets.dart';
 import '../../../widgets/settings_widgets.dart';
+import '../../../widgets/reminder_settings_card.dart';
 import '../../notifications/screens/notifications_screen.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../mental_health_map/screens/care_centers_map_page.dart';
@@ -60,6 +61,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             (provider) => provider.hasUnread,
           ),
           onTap: () => _open(const NotificationsScreen()),
+        ),
+        const SizedBox(height: 12),
+        ProfileOption(
+          icon: Icons.map,
+          label: 'Recordatorios',
+          onTap: () => _open(const ReminderSettingsCard()),
         ),
         const SizedBox(height: 12),
         ProfileOption(

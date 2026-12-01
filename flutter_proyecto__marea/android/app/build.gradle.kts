@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "com.example.flutter_proyecto__marea"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
