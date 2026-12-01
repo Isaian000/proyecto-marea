@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Evita que el compilador de release borre el icono de las notificaciones:
+     se usa por nombre ("ic_stat_marea") desde Dart, no desde el código Android. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_marea" />

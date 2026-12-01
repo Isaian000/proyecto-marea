@@ -1,0 +1,996 @@
+diff --git a/README.md b/README.md
+index 0420eb2..42de3bd 100644
+--- a/README.md
++++ b/README.md
+@@ -27,6 +27,22 @@ La app usa el proyecto de Firebase `proyecto-1-5a63c`. Para que te funcione el i
+ 
+ Las pantallas no llaman a Firebase directamente: usan un provider, y el provider usa un service.
+ 
++## Notificaciones en la barra del celular
++
++Cada notificación nueva que llega a `users/{uid}/notifications` (mensajes, grupos, foros...) aparece en la barra de notificaciones del celular, y el icono de la campana muestra un **punto rojo** mientras haya notificaciones sin leer (también en Ajustes → Notificaciones).
++
++Cómo funciona:
++
++- `NotificationsProvider.start()` escucha Firestore en tiempo real (se llama al entrar al diario; `stop()` al cerrar sesión).
++- La primera lista que llega solo enciende el punto rojo. Lo que llegue **después**, sin leer, se manda a `LocalNotificationService` (`flutter_local_notifications`), que lo muestra en la barra. Cada notificación se avisa una sola vez.
++- Al tocar el aviso se abre la pantalla de Notificaciones y se marca como leído (`core/app_navigator.dart`).
++- Para que una parte de la app genere un aviso solo hay que seguir usando `NotificationService.create(...)`: no hay que tocar nada más.
++- Android 13+ e iOS piden permiso la primera vez que se entra al diario. En pantalla bloqueada el contenido se oculta si el usuario lo tiene configurado así.
++
++Límite importante: el aviso se muestra desde el propio celular, así que llega mientras la app está abierta o en segundo plano (Android la mantiene viva un rato). Si la app se cierra por completo o el sistema la detiene, no llega hasta que se vuelva a abrir. Para avisar con la app cerrada hace falta un servidor que mande el aviso por FCM (por ejemplo una Cloud Function que reaccione a `users/{uid}/notifications/{id}` y use el `fcmToken` del usuario); eso requiere el plan Blaze de Firebase. El canal `marea_notifications` y el icono ya están configurados para que esos avisos se vean igual.
++
++Si agregan notificaciones a otra pantalla, el icono se pone con `NotificationBell()` (`widgets/notification_bell.dart`).
++
+ ## Estructura de Firestore
+ 
+ Usen exactamente estos nombres de colecciones y campos.
+diff --git a/flutter_proyecto__marea/android/app/build.gradle.kts b/flutter_proyecto__marea/android/app/build.gradle.kts
+index 210bb86..6bf1cb6 100644
+--- a/flutter_proyecto__marea/android/app/build.gradle.kts
++++ b/flutter_proyecto__marea/android/app/build.gradle.kts
+@@ -13,6 +13,8 @@ android {
+     ndkVersion = flutter.ndkVersion
+ 
+     compileOptions {
++        // Lo exige flutter_local_notifications (notificaciones del sistema).
++        isCoreLibraryDesugaringEnabled = true
+         sourceCompatibility = JavaVersion.VERSION_17
+         targetCompatibility = JavaVersion.VERSION_17
+     }
+@@ -47,6 +49,10 @@ kotlin {
+     }
+ }
+ 
++dependencies {
++    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
++}
++
+ flutter {
+     source = "../.."
+ }
+diff --git a/flutter_proyecto__marea/android/app/src/main/AndroidManifest.xml b/flutter_proyecto__marea/android/app/src/main/AndroidManifest.xml
+index f3a7d99..0727fb7 100644
+--- a/flutter_proyecto__marea/android/app/src/main/AndroidManifest.xml
++++ b/flutter_proyecto__marea/android/app/src/main/AndroidManifest.xml
+@@ -2,7 +2,8 @@
+     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+     <uses-permission android:name="android.permission.INTERNET"/>
+-    <uses-permission android:name="android.permission.NOTIFICATIONS"/>
++    <!-- Android 13+: permiso para mostrar notificaciones en la barra del celular. -->
++    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+     <application
+         android:label="Marea"
+         android:name="${applicationName}"
+@@ -29,6 +30,14 @@
+                 <category android:name="android.intent.category.LAUNCHER"/>
+             </intent-filter>
+         </activity>
++        <!-- Icono y canal de las notificaciones de Marea (los mismos que usa
++             LocalNotificationService); sirven también para avisos de FCM. -->
++        <meta-data
++            android:name="com.google.firebase.messaging.default_notification_icon"
++            android:resource="@drawable/ic_stat_marea" />
++        <meta-data
++            android:name="com.google.firebase.messaging.default_notification_channel_id"
++            android:value="marea_notifications" />
+         <!-- Firebase Cloud Messaging: usar el Installation ID como token. -->
+         <meta-data
+             android:name="firebase_messaging_installation_id_enabled"
+diff --git a/flutter_proyecto__marea/android/app/src/main/res/drawable/ic_stat_marea.xml b/flutter_proyecto__marea/android/app/src/main/res/drawable/ic_stat_marea.xml
+new file mode 100644
+index 0000000..b7937d3
+--- /dev/null
++++ b/flutter_proyecto__marea/android/app/src/main/res/drawable/ic_stat_marea.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Icono pequeño de las notificaciones de Marea: Android lo pinta de un solo
++     color, por eso es una silueta (dos olas) sin colores propios. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFFFF"
++        android:pathData="M2,9.5c1.6,0 2.4,-1.5 4,-1.5s2.4,1.5 4,1.5 2.4,-1.5 4,-1.5 2.4,1.5 4,1.5 2,-1 2,-1v3c0,0 -0.8,1 -2,1 -1.6,0 -2.4,-1.5 -4,-1.5s-2.4,1.5 -4,1.5 -2.4,-1.5 -4,-1.5 -2.4,1.5 -4,1.5V9.5z" />
++    <path
++        android:fillColor="#FFFFFFFF"
++        android:pathData="M2,16.5c1.6,0 2.4,-1.5 4,-1.5s2.4,1.5 4,1.5 2.4,-1.5 4,-1.5 2.4,1.5 4,1.5 2,-1 2,-1v3c0,0 -0.8,1 -2,1 -1.6,0 -2.4,-1.5 -4,-1.5s-2.4,1.5 -4,1.5 -2.4,-1.5 -4,-1.5 -2.4,1.5 -4,1.5V16.5z" />
++</vector>
+diff --git a/flutter_proyecto__marea/android/app/src/main/res/raw/keep.xml b/flutter_proyecto__marea/android/app/src/main/res/raw/keep.xml
+new file mode 100644
+index 0000000..bdaf3b7
+--- /dev/null
++++ b/flutter_proyecto__marea/android/app/src/main/res/raw/keep.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Evita que el compilador de release borre el icono de las notificaciones:
++     se usa por nombre ("ic_stat_marea") desde Dart, no desde el código Android. -->
++<resources xmlns:tools="http://schemas.android.com/tools"
++    tools:keep="@drawable/ic_stat_marea" />
+diff --git a/flutter_proyecto__marea/ios/Runner/AppDelegate.swift b/flutter_proyecto__marea/ios/Runner/AppDelegate.swift
+index c30b367..c859e93 100644
+--- a/flutter_proyecto__marea/ios/Runner/AppDelegate.swift
++++ b/flutter_proyecto__marea/ios/Runner/AppDelegate.swift
+@@ -1,5 +1,6 @@
+ import Flutter
+ import UIKit
++import UserNotifications
+ 
+ @main
+ @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@@ -7,6 +8,8 @@ import UIKit
+     _ application: UIApplication,
+     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+   ) -> Bool {
++    // Para que los avisos también se vean como banner con la app abierta.
++    UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
+     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+   }
+ 
+diff --git a/flutter_proyecto__marea/lib/app.dart b/flutter_proyecto__marea/lib/app.dart
+index 8ece1b2..a03da48 100644
+--- a/flutter_proyecto__marea/lib/app.dart
++++ b/flutter_proyecto__marea/lib/app.dart
+@@ -1,6 +1,7 @@
+ import 'package:flutter/material.dart';
+ import 'package:provider/provider.dart';
+ 
++import 'core/app_navigator.dart';
+ import 'core/app_theme.dart';
+ import 'flows/auth/screens/splash_screen.dart';
+ import 'providers/community_provider.dart';
+@@ -27,6 +28,7 @@ class MareaApp extends StatelessWidget {
+       child: Consumer<ThemeProvider>(
+         builder: (context, theme, _) => MaterialApp(
+           title: 'Marea',
++          navigatorKey: appNavigatorKey,
+           debugShowCheckedModeBanner: false,
+           theme: AppTheme.light,
+           darkTheme: AppTheme.dark,
+diff --git a/flutter_proyecto__marea/lib/core/app_colors.dart b/flutter_proyecto__marea/lib/core/app_colors.dart
+index 3a6096b..fb35dac 100644
+--- a/flutter_proyecto__marea/lib/core/app_colors.dart
++++ b/flutter_proyecto__marea/lib/core/app_colors.dart
+@@ -9,6 +9,8 @@ class AppColors {
+   static const teal = Color(0xFF79B4A4);
+   static const gold = Color(0xFFE2A655);
+   static const orange = Color(0xFFF18458);
++  // punto rojo de notificaciones pendientes
++  static const alert = Color(0xFFE5393F);
+   static const blue = Color(0xFF647AA2);
+   static const slate = Color(0xFF7F97A8);
+   static const grey = Color(0xFF7B868C);
+diff --git a/flutter_proyecto__marea/lib/core/app_navigator.dart b/flutter_proyecto__marea/lib/core/app_navigator.dart
+new file mode 100644
+index 0000000..dc54440
+--- /dev/null
++++ b/flutter_proyecto__marea/lib/core/app_navigator.dart
+@@ -0,0 +1,25 @@
++import 'package:flutter/material.dart';
++import 'package:provider/provider.dart';
++
++import '../flows/notifications/screens/notifications_screen.dart';
++import '../providers/notifications_provider.dart';
++
++// Navigator global de la app. Sirve para abrir una pantalla desde fuera del
++// árbol de widgets, por ejemplo al tocar un aviso de la barra del celular.
++final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
++
++// Se llama al tocar un aviso de la barra del celular: lo marca como leído y
++// abre la pantalla de notificaciones.
++void openNotificationsFromTap(String? notificationId) {
++  final context = appNavigatorKey.currentContext;
++  final navigator = appNavigatorKey.currentState;
++  if (context == null || navigator == null) return;
++
++  if (notificationId != null) {
++    // Si falla (sin internet), el aviso queda sin leer; no pasa nada grave.
++    context.read<NotificationsProvider>().markAsRead(notificationId).ignore();
++  }
++  navigator.push(
++    MaterialPageRoute(builder: (_) => const NotificationsScreen()),
++  );
++}
+diff --git a/flutter_proyecto__marea/lib/flows/diario/screens/diary_shell_screen.dart b/flutter_proyecto__marea/lib/flows/diario/screens/diary_shell_screen.dart
+index 5a46a97..68d84db 100644
+--- a/flutter_proyecto__marea/lib/flows/diario/screens/diary_shell_screen.dart
++++ b/flutter_proyecto__marea/lib/flows/diario/screens/diary_shell_screen.dart
+@@ -23,11 +23,12 @@ class _DiaryShellScreenState extends State<DiaryShellScreen> {
+   @override
+   void initState() {
+     super.initState();
+-    // Carga los registros y los avisos del usuario al entrar.
++    // Carga los registros y empieza a escuchar los avisos del usuario: la
++    // lista, el punto rojo y la barra del celular se actualizan en tiempo real.
+     WidgetsBinding.instance.addPostFrameCallback((_) {
+       if (!mounted) return;
+       context.read<RecordsProvider>().load();
+-      context.read<NotificationsProvider>().load();
++      context.read<NotificationsProvider>().start();
+     });
+   }
+ 
+diff --git a/flutter_proyecto__marea/lib/flows/settings/screens/settings_screen.dart b/flutter_proyecto__marea/lib/flows/settings/screens/settings_screen.dart
+index 8c1f255..28de829 100644
+--- a/flutter_proyecto__marea/lib/flows/settings/screens/settings_screen.dart
++++ b/flutter_proyecto__marea/lib/flows/settings/screens/settings_screen.dart
+@@ -1,6 +1,7 @@
+ import 'package:flutter/material.dart';
+ import 'package:provider/provider.dart';
+ 
++import '../../../providers/notifications_provider.dart';
+ import '../../../providers/theme_provider.dart';
+ import '../../../widgets/diary_widgets.dart';
+ import '../../../widgets/profile_widgets.dart';
+@@ -55,6 +56,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
+         ProfileOption(
+           icon: Icons.notifications_none,
+           label: 'Notificaciones',
++          showBadge: context.select<NotificationsProvider, bool>(
++            (provider) => provider.hasUnread,
++          ),
+           onTap: () => _open(const NotificationsScreen()),
+         ),
+         const SizedBox(height: 12),
+diff --git a/flutter_proyecto__marea/lib/main.dart b/flutter_proyecto__marea/lib/main.dart
+index 976b208..000bb60 100644
+--- a/flutter_proyecto__marea/lib/main.dart
++++ b/flutter_proyecto__marea/lib/main.dart
+@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
+ import 'package:flutter/material.dart';
+ 
+ import 'app.dart';
++import 'core/app_navigator.dart';
+ import 'firebase_options.dart';
++import 'services/local_notification_service.dart';
+ // Ajusta esta ruta según la ubicación real de tu archivo:
+ // import 'flows/mental_health_map/screens/firestore_seed_data.dart';
+ 
+@@ -16,6 +18,11 @@ Future<void> main() async {
+   );
+   // funcion que se ejecuta al recibir una notificacion
+   FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
++  // Prepara la barra de notificaciones del celular; al tocar un aviso se abre
++  // la pantalla de notificaciones.
++  await LocalNotificationService.instance.init(
++    onTap: openNotificationsFromTap,
++  );
+ 
+   if (kDebugMode) {
+     try {
+diff --git a/flutter_proyecto__marea/lib/providers/notifications_provider.dart b/flutter_proyecto__marea/lib/providers/notifications_provider.dart
+index 4ec5360..3a294c9 100644
+--- a/flutter_proyecto__marea/lib/providers/notifications_provider.dart
++++ b/flutter_proyecto__marea/lib/providers/notifications_provider.dart
+@@ -1,29 +1,119 @@
++import 'dart:async';
++
+ import 'package:flutter/foundation.dart';
+ 
+ import '../models/app_notification.dart';
+ import '../services/auth_service.dart';
++import '../services/local_notification_service.dart';
+ import '../services/notification_service.dart';
+ 
+ // Lista de notificaciones del usuario con sesión iniciada.
++//
++// Con start() escucha Firestore en tiempo real: la lista y el punto rojo del
++// icono se actualizan solos, y cada notificación nueva sin leer también se
++// muestra en la barra de notificaciones del celular.
+ class NotificationsProvider extends ChangeNotifier {
+   NotificationsProvider({
+     NotificationRepository? repository,
+     String? Function()? currentUid,
++    NotificationPresenter? presenter,
+   }) : _repository = repository ?? const FirestoreNotificationRepository(),
+-       _currentUid = currentUid ?? (() => AuthService.currentUser?.uid);
++       _currentUid = currentUid ?? (() => AuthService.currentUser?.uid),
++       _presenter = presenter ?? LocalNotificationService.instance;
+ 
+   final NotificationRepository _repository;
+   final String? Function() _currentUid;
++  final NotificationPresenter _presenter;
+ 
+   List<AppNotification> _items = [];
+   bool _loading = false;
+   String? _error;
+   String? _loadedUid;
+ 
++  StreamSubscription<List<AppNotification>>? _subscription;
++  String? _watchedUid;
++  // Falso hasta recibir la primera lista: lo que ya existía al abrir la app
++  // solo marca el punto rojo, no llena la barra del celular de avisos viejos.
++  bool _initialSnapshotSeen = false;
++  // Ids ya vistos, para avisar una sola vez por notificación.
++  final Set<String> _knownIds = {};
++  bool _permissionRequested = false;
++
+   List<AppNotification> get items => List.unmodifiable(_items);
+   bool get loading => _loading;
+   String? get error => _error;
+   int get unreadCount => _items.where((n) => !n.read).length;
++  bool get hasUnread => _items.any((n) => !n.read);
++  bool get listening => _subscription != null;
++
++  // Empieza a escuchar las notificaciones del usuario actual. Es seguro
++  // llamarlo varias veces: si ya escucha al mismo usuario, no hace nada.
++  void start() {
++    final uid = _currentUid();
++    if (uid == null) {
++      stop();
++      return;
++    }
++    if (_subscription != null && _watchedUid == uid) return;
++
++    stop();
++    _watchedUid = uid;
++    _loadedUid = uid;
++    _error = null;
++    _loading = true;
++    notifyListeners();
++
++    if (!_permissionRequested) {
++      _permissionRequested = true;
++      unawaited(_presenter.requestPermission());
++    }
++
++    _subscription = _repository
++        .watch(uid)
++        .listen(
++          _onSnapshot,
++          onError: (Object e) {
++            debugPrint('No se pudieron escuchar las notificaciones: $e');
++            _error = 'No se pudieron cargar las notificaciones.';
++            _loading = false;
++            notifyListeners();
++          },
++        );
++  }
++
++  // Deja de escuchar y borra la lista (por ejemplo al cerrar sesión).
++  void stop() {
++    _subscription?.cancel();
++    _subscription = null;
++    _watchedUid = null;
++    _initialSnapshotSeen = false;
++    _knownIds.clear();
++    if (_items.isNotEmpty || _loading) {
++      _items = [];
++      _loading = false;
++      notifyListeners();
++    }
++  }
++
++  void _onSnapshot(List<AppNotification> items) {
++    final fresh = <AppNotification>[
++      if (_initialSnapshotSeen)
++        for (final n in items)
++          if (!n.read && !_knownIds.contains(n.id)) n,
++    ];
++    _knownIds.addAll(items.map((n) => n.id));
++    _initialSnapshotSeen = true;
++
++    _items = items;
++    _loading = false;
++    _error = null;
++    notifyListeners();
++
++    // De la más vieja a la más nueva, para que la última quede arriba.
++    for (final n in fresh.reversed) {
++      unawaited(_presenter.show(n));
++    }
++  }
+ 
+   // Carga (o recarga, al deslizar hacia abajo) desde Firestore.
+   Future<void> load() async {
+@@ -40,7 +130,10 @@ class NotificationsProvider extends ChangeNotifier {
+     _loading = true;
+     notifyListeners();
+     try {
+-      _items = await _repository.fetch(uid);
++      final fetched = await _repository.fetch(uid);
++      // Lo recién leído ya no cuenta como "nuevo" para la barra del celular.
++      _knownIds.addAll(fetched.map((n) => n.id));
++      _items = fetched;
+     } catch (e) {
+       debugPrint('No se pudieron cargar las notificaciones: $e');
+       _error = 'No se pudieron cargar las notificaciones.';
+@@ -83,4 +176,10 @@ class NotificationsProvider extends ChangeNotifier {
+     ];
+     notifyListeners();
+   }
++
++  @override
++  void dispose() {
++    _subscription?.cancel();
++    super.dispose();
++  }
+ }
+diff --git a/flutter_proyecto__marea/lib/services/local_notification_service.dart b/flutter_proyecto__marea/lib/services/local_notification_service.dart
+new file mode 100644
+index 0000000..5076727
+--- /dev/null
++++ b/flutter_proyecto__marea/lib/services/local_notification_service.dart
+@@ -0,0 +1,130 @@
++import 'dart:async';
++
++import 'package:flutter/foundation.dart';
++import 'package:flutter_local_notifications/flutter_local_notifications.dart';
++
++import '../models/app_notification.dart';
++
++// Lo que necesita el provider para avisar en la barra del celular. Se separa
++// en una clase abstracta para poder probar el provider sin el plugin.
++abstract class NotificationPresenter {
++  Future<void> requestPermission();
++  Future<void> show(AppNotification notification);
++}
++
++// Muestra las notificaciones de Marea en la barra de notificaciones del
++// sistema (Android e iOS) con flutter_local_notifications.
++//
++// Si la plataforma no lo soporta (web, escritorio) o el usuario no dio
++// permiso, no hace nada: las notificaciones siguen viéndose dentro de la app.
++class LocalNotificationService implements NotificationPresenter {
++  LocalNotificationService._();
++
++  static final LocalNotificationService instance = LocalNotificationService._();
++
++  // Mismo id que `default_notification_channel_id` en AndroidManifest.xml.
++  static const channelId = 'marea_notifications';
++  static const _channelName = 'Notificaciones de Marea';
++  static const _channelDescription =
++      'Mensajes, grupos y avisos de tu actividad en Marea.';
++  // Archivo android/app/src/main/res/drawable/ic_stat_marea.xml
++  static const _androidIcon = 'ic_stat_marea';
++
++  final FlutterLocalNotificationsPlugin _plugin =
++      FlutterLocalNotificationsPlugin();
++  bool _ready = false;
++
++  // Se llama una vez al abrir la app. [onTap] recibe el id de la notificación
++  // (el mismo de Firestore) cuando el usuario toca el aviso de la barra.
++  Future<void> init({void Function(String? notificationId)? onTap}) async {
++    if (_ready) return;
++    try {
++      const settings = InitializationSettings(
++        android: AndroidInitializationSettings(_androidIcon),
++        // El permiso se pide en requestPermission(), no al iniciar.
++        iOS: DarwinInitializationSettings(
++          requestAlertPermission: false,
++          requestBadgePermission: false,
++          requestSoundPermission: false,
++        ),
++      );
++      await _plugin.initialize(
++        settings: settings,
++        onDidReceiveNotificationResponse: (response) =>
++            onTap?.call(response.payload),
++      );
++      _ready = true;
++    } catch (e) {
++      debugPrint('Notificaciones del sistema no disponibles: $e');
++    }
++  }
++
++  // Android 13+ y iOS piden permiso al usuario. En Android 12 o menor no hace
++  // falta. Si el usuario dice que no, show() simplemente no se ve.
++  @override
++  Future<void> requestPermission() async {
++    if (!_ready) return;
++    try {
++      await _plugin
++          .resolvePlatformSpecificImplementation<
++            AndroidFlutterLocalNotificationsPlugin
++          >()
++          ?.requestNotificationsPermission();
++      await _plugin
++          .resolvePlatformSpecificImplementation<
++            IOSFlutterLocalNotificationsPlugin
++          >()
++          ?.requestPermissions(alert: true, badge: true, sound: true);
++    } catch (e) {
++      debugPrint('No se pudo pedir el permiso de notificaciones: $e');
++    }
++  }
++
++  @override
++  Future<void> show(AppNotification notification) async {
++    if (!_ready) return;
++    try {
++      await _plugin.show(
++        id: notificationIdFor(notification.id),
++        title: notification.title,
++        body: notification.body,
++        notificationDetails: NotificationDetails(
++          android: AndroidNotificationDetails(
++            channelId,
++            _channelName,
++            channelDescription: _channelDescription,
++            importance: Importance.high,
++            priority: Priority.high,
++            icon: _androidIcon,
++            // Marea es una app de salud mental: en pantalla bloqueada el
++            // contenido se oculta si el usuario así lo tiene configurado.
++            visibility: NotificationVisibility.private,
++            styleInformation: BigTextStyleInformation(notification.body),
++          ),
++          iOS: const DarwinNotificationDetails(
++            presentAlert: true,
++            presentBanner: true,
++            presentList: true,
++            presentSound: true,
++          ),
++        ),
++        payload: notification.id,
++      );
++    } catch (e) {
++      debugPrint('No se pudo mostrar la notificación del sistema: $e');
++    }
++  }
++
++  // El sistema pide un id entero de 32 bits; se saca del id de Firestore con
++  // un hash fijo (FNV-1a), igual en cada ejecución. Dos avisos con el mismo id
++  // de Firestore se reemplazan en vez de duplicarse en la barra.
++  @visibleForTesting
++  static int notificationIdFor(String firestoreId) {
++    var hash = 0x811c9dc5;
++    for (final unit in firestoreId.codeUnits) {
++      hash ^= unit;
++      hash = (hash * 0x01000193) & 0x7fffffff;
++    }
++    return hash;
++  }
++}
+diff --git a/flutter_proyecto__marea/lib/services/notification_service.dart b/flutter_proyecto__marea/lib/services/notification_service.dart
+index 1c159a2..0385c50 100644
+--- a/flutter_proyecto__marea/lib/services/notification_service.dart
++++ b/flutter_proyecto__marea/lib/services/notification_service.dart
+@@ -12,6 +12,8 @@ CollectionReference<Map<String, dynamic>> _notifications(String uid) =>
+ // abstracta para poder probar el provider sin Firebase.
+ abstract class NotificationRepository {
+   Future<List<AppNotification>> fetch(String uid);
++  // Emite la lista completa cada vez que cambia algo en Firestore.
++  Stream<List<AppNotification>> watch(String uid);
+   Future<void> markAsRead(String uid, String id);
+   Future<void> markAllAsRead(String uid, List<String> ids);
+ }
+@@ -19,15 +21,23 @@ abstract class NotificationRepository {
+ class FirestoreNotificationRepository implements NotificationRepository {
+   const FirestoreNotificationRepository();
+ 
++  // Las 50 más recientes, de la más nueva a la más vieja.
++  static Query<Map<String, dynamic>> _latest(String uid) =>
++      _notifications(uid).orderBy('createdAt', descending: true).limit(50);
++
++  static List<AppNotification> _parse(
++    QuerySnapshot<Map<String, dynamic>> snap,
++  ) => snap.docs
++      .map((doc) => AppNotification.fromMap(doc.id, doc.data()))
++      .toList();
++
+   @override
+-  Future<List<AppNotification>> fetch(String uid) async {
+-    final snap = await _notifications(
+-      uid,
+-    ).orderBy('createdAt', descending: true).limit(50).get();
+-    return snap.docs
+-        .map((doc) => AppNotification.fromMap(doc.id, doc.data()))
+-        .toList();
+-  }
++  Future<List<AppNotification>> fetch(String uid) async =>
++      _parse(await _latest(uid).get());
++
++  @override
++  Stream<List<AppNotification>> watch(String uid) =>
++      _latest(uid).snapshots().map(_parse);
+ 
+   @override
+   Future<void> markAsRead(String uid, String id) {
+diff --git a/flutter_proyecto__marea/lib/widgets/diary_widgets.dart b/flutter_proyecto__marea/lib/widgets/diary_widgets.dart
+index 6136fb9..44a0f1a 100644
+--- a/flutter_proyecto__marea/lib/widgets/diary_widgets.dart
++++ b/flutter_proyecto__marea/lib/widgets/diary_widgets.dart
+@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
+ 
+ import '../core/app_colors.dart';
+ import '../core/app_theme.dart';
+-import '../flows/notifications/screens/notifications_screen.dart';
+ import '../flows/profile/screens/profile_screen.dart';
+ import '../models/emotional_record.dart';
+ import '../services/quote_service.dart';
++import 'notification_bell.dart';
+ import 'user_avatar.dart';
+ 
+ class TopHeader extends StatelessWidget {
+@@ -37,13 +37,8 @@ class TopHeader extends StatelessWidget {
+           ),
+         ),
+         if (showProfile) ...[
+-          RoundIconButton(
+-            icon: Icons.notifications_none,
+-            onPressed: () => Navigator.push(
+-              context,
+-              MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+-            ),
+-          ),
++          // Con punto rojo si hay notificaciones sin leer.
++          const NotificationBell(),
+           const SizedBox(width: 10),
+           IconButton(
+             padding: EdgeInsets.zero,
+diff --git a/flutter_proyecto__marea/lib/widgets/notification_bell.dart b/flutter_proyecto__marea/lib/widgets/notification_bell.dart
+new file mode 100644
+index 0000000..c1a09f5
+--- /dev/null
++++ b/flutter_proyecto__marea/lib/widgets/notification_bell.dart
+@@ -0,0 +1,85 @@
++import 'package:flutter/material.dart';
++import 'package:provider/provider.dart';
++
++import '../core/app_colors.dart';
++import '../core/app_theme.dart';
++import '../flows/notifications/screens/notifications_screen.dart';
++import '../providers/notifications_provider.dart';
++import 'diary_widgets.dart';
++
++// Punto rojo que avisa que hay algo pendiente.
++class NotificationDot extends StatelessWidget {
++  const NotificationDot({super.key, this.size = 11, this.borderColor});
++
++  static const dotKey = Key('notification-dot');
++
++  final double size;
++  // Color del aro: el del fondo, para que el punto se vea recortado.
++  final Color? borderColor;
++
++  @override
++  Widget build(BuildContext context) {
++    return Container(
++      key: dotKey,
++      width: size,
++      height: size,
++      decoration: BoxDecoration(
++        color: AppColors.alert,
++        shape: BoxShape.circle,
++        border: Border.all(
++          color: borderColor ?? Theme.of(context).scaffoldBackgroundColor,
++          width: 2,
++        ),
++      ),
++    );
++  }
++}
++
++// Icono de notificaciones del encabezado. Muestra un punto rojo mientras haya
++// notificaciones sin leer y abre la pantalla de notificaciones al tocarlo.
++class NotificationBell extends StatelessWidget {
++  const NotificationBell({super.key, this.onPressed});
++
++  // Por defecto abre NotificationsScreen.
++  final VoidCallback? onPressed;
++
++  @override
++  Widget build(BuildContext context) {
++    final unread = context.select<NotificationsProvider, int>(
++      (provider) => provider.unreadCount,
++    );
++
++    return Semantics(
++      label: unread == 0
++          ? 'Notificaciones'
++          : unread == 1
++          ? 'Notificaciones, 1 sin leer'
++          : 'Notificaciones, $unread sin leer',
++      child: Stack(
++        clipBehavior: Clip.none,
++        children: [
++          RoundIconButton(
++            icon: Icons.notifications_none,
++            onPressed:
++                onPressed ??
++                () => Navigator.push(
++                  context,
++                  MaterialPageRoute(
++                    builder: (_) => const NotificationsScreen(),
++                  ),
++                ),
++          ),
++          if (unread > 0)
++            Positioned(
++              top: 9,
++              right: 10,
++              // IgnorePointer: el toque llega al botón, no al punto.
++              child: IgnorePointer(
++                child: NotificationDot(borderColor: surfaceColor(context)),
++              ),
++            ),
++        ],
++      ),
++    );
++  }
++}
+diff --git a/flutter_proyecto__marea/lib/widgets/profile_widgets.dart b/flutter_proyecto__marea/lib/widgets/profile_widgets.dart
+index 4c83f93..99f5534 100644
+--- a/flutter_proyecto__marea/lib/widgets/profile_widgets.dart
++++ b/flutter_proyecto__marea/lib/widgets/profile_widgets.dart
+@@ -1,9 +1,12 @@
+ import 'package:flutter/material.dart';
++import 'package:provider/provider.dart';
+ 
+ import '../core/app_colors.dart';
+ import '../core/app_theme.dart';
++import '../providers/notifications_provider.dart';
+ import '../services/auth_service.dart';
+ import 'diary_widgets.dart';
++import 'notification_bell.dart';
+ 
+ class ProfileFormScaffold extends StatelessWidget {
+   const ProfileFormScaffold({
+@@ -97,11 +100,14 @@ class ProfileOption extends StatelessWidget {
+     required this.icon,
+     required this.label,
+     required this.onTap,
++    this.showBadge = false,
+   });
+ 
+   final IconData icon;
+   final String label;
+   final VoidCallback onTap;
++  // Punto rojo junto al texto (por ejemplo, notificaciones sin leer).
++  final bool showBadge;
+ 
+   @override
+   Widget build(BuildContext context) {
+@@ -125,6 +131,10 @@ class ProfileOption extends StatelessWidget {
+               ),
+             ),
+           ),
++          if (showBadge) ...[
++            const NotificationDot(size: 10, borderColor: Colors.transparent),
++            const SizedBox(width: 10),
++          ],
+           Icon(Icons.chevron_right, color: mutedColor(context)),
+         ],
+       ),
+@@ -340,6 +350,8 @@ void saveAndReturn(BuildContext context, String message) {
+ Future<void> logOut(BuildContext context) async {
+   final messenger = ScaffoldMessenger.of(context);
+   final navigator = Navigator.of(context);
++  // Deja de escuchar las notificaciones de esta cuenta antes de salir.
++  context.read<NotificationsProvider>().stop();
+   await AuthService.signOut();
+   navigator.popUntil((route) => route.isFirst);
+   messenger.showSnackBar(const SnackBar(content: Text('Sesión cerrada')));
+diff --git a/flutter_proyecto__marea/pubspec.yaml b/flutter_proyecto__marea/pubspec.yaml
+index 314a753..e05bbaa 100644
+--- a/flutter_proyecto__marea/pubspec.yaml
++++ b/flutter_proyecto__marea/pubspec.yaml
+@@ -46,6 +46,8 @@ dependencies:
+   provider: ^6.1.5+1
+   cloud_firestore: ^7.2.0
+   firebase_messaging: ^17.0.1
++  # Muestra las notificaciones de la app en la barra del celular.
++  flutter_local_notifications: ^22.3.3
+   shared_preferences: ^2.3.0
+   image_picker: ^1.1.2
+   intl: ^0.20.2
+diff --git a/flutter_proyecto__marea/test/notifications_provider_test.dart b/flutter_proyecto__marea/test/notifications_provider_test.dart
+new file mode 100644
+index 0000000..627b661
+--- /dev/null
++++ b/flutter_proyecto__marea/test/notifications_provider_test.dart
+@@ -0,0 +1,210 @@
++import 'dart:async';
++
++import 'package:flutter/material.dart';
++import 'package:flutter_proyecto_marea/models/app_notification.dart';
++import 'package:flutter_proyecto_marea/providers/notifications_provider.dart';
++import 'package:flutter_proyecto_marea/services/local_notification_service.dart';
++import 'package:flutter_proyecto_marea/services/notification_service.dart';
++import 'package:flutter_proyecto_marea/widgets/notification_bell.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:provider/provider.dart';
++
++// Repositorio falso: la prueba decide cuándo "llega" una lista de Firestore.
++class _FakeRepository implements NotificationRepository {
++  final controller = StreamController<List<AppNotification>>.broadcast();
++  final markedRead = <String>[];
++
++  @override
++  Future<List<AppNotification>> fetch(String uid) async => [];
++
++  @override
++  Stream<List<AppNotification>> watch(String uid) => controller.stream;
++
++  @override
++  Future<void> markAsRead(String uid, String id) async => markedRead.add(id);
++
++  @override
++  Future<void> markAllAsRead(String uid, List<String> ids) async =>
++      markedRead.addAll(ids);
++}
++
++// Anota lo que se mostraría en la barra del celular.
++class _FakePresenter implements NotificationPresenter {
++  int permissionRequests = 0;
++  final shown = <String>[];
++
++  @override
++  Future<void> requestPermission() async => permissionRequests++;
++
++  @override
++  Future<void> show(AppNotification notification) async =>
++      shown.add(notification.id);
++}
++
++AppNotification _n(String id, {bool read = false}) => AppNotification(
++  id: id,
++  title: 'Título $id',
++  body: 'Texto $id',
++  type: 'mensajes',
++  read: read,
++  createdAt: DateTime(2026, 12, 1),
++);
++
++void main() {
++  late _FakeRepository repo;
++  late _FakePresenter presenter;
++  late NotificationsProvider provider;
++  String? uid;
++
++  setUp(() {
++    repo = _FakeRepository();
++    presenter = _FakePresenter();
++    uid = 'u1';
++    provider = NotificationsProvider(
++      repository: repo,
++      currentUid: () => uid,
++      presenter: presenter,
++    );
++  });
++
++  tearDown(() async {
++    provider.dispose();
++    await repo.controller.close();
++  });
++
++  group('NotificationsProvider en tiempo real', () {
++    test('la primera lista solo marca pendientes, no llena la barra', () async {
++      provider.start();
++      repo.controller.add([_n('a'), _n('b')]);
++      await pumpEventQueue();
++
++      expect(provider.unreadCount, 2);
++      expect(provider.hasUnread, isTrue);
++      expect(presenter.shown, isEmpty);
++    });
++
++    test('una notificación nueva sin leer se muestra una sola vez', () async {
++      provider.start();
++      repo.controller.add([_n('a')]);
++      await pumpEventQueue();
++
++      repo.controller.add([_n('b'), _n('a')]);
++      await pumpEventQueue();
++      expect(presenter.shown, ['b']);
++
++      // Misma lista otra vez (por ejemplo, un cambio de metadatos).
++      repo.controller.add([_n('b'), _n('a')]);
++      await pumpEventQueue();
++      expect(presenter.shown, ['b']);
++      expect(provider.unreadCount, 2);
++    });
++
++    test('lo que llega ya leído no se muestra', () async {
++      provider.start();
++      repo.controller.add([]);
++      await pumpEventQueue();
++
++      repo.controller.add([_n('x', read: true)]);
++      await pumpEventQueue();
++
++      expect(presenter.shown, isEmpty);
++      expect(provider.hasUnread, isFalse);
++    });
++
++    test('pide el permiso una sola vez', () {
++      provider.start();
++      provider.start();
++      provider.stop();
++      provider.start();
++
++      expect(presenter.permissionRequests, 1);
++    });
++
++    test('marcar como leída baja el contador y guarda en Firestore', () async {
++      provider.start();
++      repo.controller.add([_n('a'), _n('b')]);
++      await pumpEventQueue();
++
++      await provider.markAsRead('a');
++
++      expect(provider.unreadCount, 1);
++      expect(repo.markedRead, ['a']);
++    });
++
++    test('stop deja de escuchar y borra la lista', () async {
++      provider.start();
++      repo.controller.add([_n('a')]);
++      await pumpEventQueue();
++      expect(provider.listening, isTrue);
++
++      provider.stop();
++      repo.controller.add([_n('a'), _n('z')]);
++      await pumpEventQueue();
++
++      expect(provider.listening, isFalse);
++      expect(provider.items, isEmpty);
++      expect(presenter.shown, isEmpty);
++    });
++
++    test('sin sesión no escucha nada', () {
++      uid = null;
++      provider.start();
++
++      expect(provider.listening, isFalse);
++      expect(provider.unreadCount, 0);
++    });
++
++    test('al volver a entrar, lo que ya existía no se vuelve a avisar', () async {
++      provider.start();
++      repo.controller.add([_n('a')]);
++      await pumpEventQueue();
++      provider.stop();
++
++      provider.start();
++      repo.controller.add([_n('a')]);
++      await pumpEventQueue();
++
++      expect(presenter.shown, isEmpty);
++      expect(provider.unreadCount, 1);
++    });
++  });
++
++  group('LocalNotificationService', () {
++    test('el id del sistema es estable y no negativo', () {
++      final first = LocalNotificationService.notificationIdFor('abc123');
++      final second = LocalNotificationService.notificationIdFor('abc123');
++
++      expect(first, second);
++      expect(first, greaterThanOrEqualTo(0));
++      expect(first, lessThanOrEqualTo(0x7fffffff));
++      expect(
++        LocalNotificationService.notificationIdFor('abc124'),
++        isNot(first),
++      );
++    });
++  });
++
++  group('NotificationBell', () {
++    testWidgets('muestra el punto rojo solo si hay pendientes', (tester) async {
++      await tester.pumpWidget(
++        ChangeNotifierProvider<NotificationsProvider>.value(
++          value: provider,
++          child: const MaterialApp(
++            home: Scaffold(body: Center(child: NotificationBell())),
++          ),
++        ),
++      );
++      expect(find.byKey(NotificationDot.dotKey), findsNothing);
++
++      provider.start();
++      repo.controller.add([_n('a')]);
++      await tester.pump();
++      await tester.pump();
++      expect(find.byKey(NotificationDot.dotKey), findsOneWidget);
++
++      await provider.markAsRead('a');
++      await tester.pump();
++      expect(find.byKey(NotificationDot.dotKey), findsNothing);
++    });
++  });
++}

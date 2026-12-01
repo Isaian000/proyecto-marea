@@ -3,6 +3,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'core/app_navigator.dart';
+import 'services/local_notification_service.dart';
 
 import 'app.dart';
 import 'firebase_options.dart';
@@ -16,6 +18,9 @@ Future<void> main() async {
   );
   // funcion que se ejecuta al recibir una notificacion
   FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+  await LocalNotificationService.instance.init(
+    onTap: openNotificationsFromTap,
+  );
 
   if (kDebugMode) {
     try {
