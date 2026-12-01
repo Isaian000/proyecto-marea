@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/app_theme.dart';
+import '../providers/notifications_provider.dart';
 import '../services/auth_service.dart';
 import 'diary_widgets.dart';
+import 'notification_bell.dart';
 
 class ProfileFormScaffold extends StatelessWidget {
   const ProfileFormScaffold({
@@ -97,11 +100,14 @@ class ProfileOption extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.showBadge = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  // Punto rojo junto al texto (por ejemplo, notificaciones sin leer).
+  final bool showBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +131,10 @@ class ProfileOption extends StatelessWidget {
               ),
             ),
           ),
+          if (showBadge) ...[
+            const NotificationDot(size: 10, borderColor: Colors.transparent),
+            const SizedBox(width: 10),
+          ],
           Icon(Icons.chevron_right, color: mutedColor(context)),
         ],
       ),
@@ -340,6 +350,8 @@ void saveAndReturn(BuildContext context, String message) {
 Future<void> logOut(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
+  // Deja de escuchar las notificaciones de esta cuenta antes de salir.
+  context.read<NotificationsProvider>().stop();
   await AuthService.signOut();
   navigator.popUntil((route) => route.isFirst);
   messenger.showSnackBar(const SnackBar(content: Text('Sesión cerrada')));

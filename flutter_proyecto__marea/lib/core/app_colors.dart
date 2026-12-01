@@ -15,6 +15,8 @@ class AppColors {
   static const sand = Color(0xFFB9A88A);
   static const lightBackground = Color(0xFFE9E4DA);
   static const lightSurface = Color(0xFFDAD3C5);
+  // punto rojo de notificaciones pendientes
+  static const alert = Color(0xFFE5393F);
 
   // nombres usados en autenticacion
   static const dark = navy;
@@ -40,3 +42,4 @@ const blue = AppColors.blue;
 const slate = AppColors.slate;
 const grey = AppColors.grey;
 const sand = AppColors.sand;
+

@@ -27,6 +27,22 @@ La app usa el proyecto de Firebase `proyecto-1-5a63c`. Para que te funcione el i
 
 Las pantallas no llaman a Firebase directamente: usan un provider, y el provider usa un service.
 
+## Notificaciones en la barra del celular
+
+Cada notificación nueva que llega a `users/{uid}/notifications` (mensajes, grupos, foros...) aparece en la barra de notificaciones del celular, y el icono de la campana muestra un **punto rojo** mientras haya notificaciones sin leer (también en Ajustes → Notificaciones).
+
+Cómo funciona:
+
+- `NotificationsProvider.start()` escucha Firestore en tiempo real (se llama al entrar al diario; `stop()` al cerrar sesión).
+- La primera lista que llega solo enciende el punto rojo. Lo que llegue **después**, sin leer, se manda a `LocalNotificationService` (`flutter_local_notifications`), que lo muestra en la barra. Cada notificación se avisa una sola vez.
+- Al tocar el aviso se abre la pantalla de Notificaciones y se marca como leído (`core/app_navigator.dart`).
+- Para que una parte de la app genere un aviso solo hay que seguir usando `NotificationService.create(...)`: no hay que tocar nada más.
+- Android 13+ e iOS piden permiso la primera vez que se entra al diario. En pantalla bloqueada el contenido se oculta si el usuario lo tiene configurado así.
+
+Límite importante: el aviso se muestra desde el propio celular, así que llega mientras la app está abierta o en segundo plano (Android la mantiene viva un rato). Si la app se cierra por completo o el sistema la detiene, no llega hasta que se vuelva a abrir. Para avisar con la app cerrada hace falta un servidor que mande el aviso por FCM (por ejemplo una Cloud Function que reaccione a `users/{uid}/notifications/{id}` y use el `fcmToken` del usuario); eso requiere el plan Blaze de Firebase. El canal `marea_notifications` y el icono ya están configurados para que esos avisos se vean igual.
+
+Si agregan notificaciones a otra pantalla, el icono se pone con `NotificationBell()` (`widgets/notification_bell.dart`).
+
 ## Estructura de Firestore
 
 Usen exactamente estos nombres de colecciones y campos.

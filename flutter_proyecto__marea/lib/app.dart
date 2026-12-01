@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'core/app_navigator.dart';
 import 'core/app_theme.dart';
 import 'flows/auth/screens/splash_screen.dart';
 import 'providers/community_provider.dart';
@@ -27,6 +28,7 @@ class MareaApp extends StatelessWidget {
       child: Consumer<ThemeProvider>(
         builder: (context, theme, _) => MaterialApp(
           title: 'Marea',
+          navigatorKey: appNavigatorKey,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,

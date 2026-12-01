@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../providers/notifications_provider.dart';
 import '../../../providers/theme_provider.dart';
 import '../../../widgets/diary_widgets.dart';
 import '../../../widgets/profile_widgets.dart';
@@ -55,6 +56,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ProfileOption(
           icon: Icons.notifications_none,
           label: 'Notificaciones',
+          showBadge: context.select<NotificationsProvider, bool>(
+            (provider) => provider.hasUnread,
+          ),
           onTap: () => _open(const NotificationsScreen()),
         ),
         const SizedBox(height: 12),

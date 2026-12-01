@@ -23,11 +23,12 @@ class _DiaryShellScreenState extends State<DiaryShellScreen> {
   @override
   void initState() {
     super.initState();
-    // Carga los registros y los avisos del usuario al entrar.
+    // Carga los registros y empieza a escuchar los avisos del usuario: la
+    // lista, el punto rojo y la barra del celular se actualizan en tiempo real.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<RecordsProvider>().load();
-      context.read<NotificationsProvider>().load();
+      context.read<NotificationsProvider>().start();
     });
   }
 

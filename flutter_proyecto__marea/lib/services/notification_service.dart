@@ -12,6 +12,8 @@ CollectionReference<Map<String, dynamic>> _notifications(String uid) =>
 // abstracta para poder probar el provider sin Firebase.
 abstract class NotificationRepository {
   Future<List<AppNotification>> fetch(String uid);
+  // Emite la lista completa cada vez que cambia algo en Firestore.
+  Stream<List<AppNotification>> watch(String uid);
   Future<void> markAsRead(String uid, String id);
   Future<void> markAllAsRead(String uid, List<String> ids);
 }
@@ -19,15 +21,23 @@ abstract class NotificationRepository {
 class FirestoreNotificationRepository implements NotificationRepository {
   const FirestoreNotificationRepository();
 
+  // Las 50 más recientes, de la más nueva a la más vieja.
+  static Query<Map<String, dynamic>> _latest(String uid) =>
+      _notifications(uid).orderBy('createdAt', descending: true).limit(50);
+
+  static List<AppNotification> _parse(
+    QuerySnapshot<Map<String, dynamic>> snap,
+  ) => snap.docs
+      .map((doc) => AppNotification.fromMap(doc.id, doc.data()))
+      .toList();
+
   @override
-  Future<List<AppNotification>> fetch(String uid) async {
-    final snap = await _notifications(
-      uid,
-    ).orderBy('createdAt', descending: true).limit(50).get();
-    return snap.docs
-        .map((doc) => AppNotification.fromMap(doc.id, doc.data()))
-        .toList();
-  }
+  Future<List<AppNotification>> fetch(String uid) async =>
+      _parse(await _latest(uid).get());
+
+  @override
+  Stream<List<AppNotification>> watch(String uid) =>
+      _latest(uid).snapshots().map(_parse);
 
   @override
   Future<void> markAsRead(String uid, String id) {

@@ -2,7 +2,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.NOTIFICATIONS"/>
+    <!-- Android 13+: permiso para mostrar notificaciones en la barra del celular. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Marea"
         android:name="${applicationName}"
@@ -29,6 +30,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Icono y canal de las notificaciones de Marea (los mismos que usa
+             LocalNotificationService); sirven también para avisos de FCM. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_marea" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="marea_notifications" />
         <!-- Firebase Cloud Messaging: usar el Installation ID como token. -->
         <meta-data
             android:name="firebase_messaging_installation_id_enabled"

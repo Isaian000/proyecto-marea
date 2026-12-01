@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
 import '../core/app_theme.dart';
-import '../flows/notifications/screens/notifications_screen.dart';
 import '../flows/profile/screens/profile_screen.dart';
 import '../models/emotional_record.dart';
 import '../services/quote_service.dart';
+import 'notification_bell.dart';
 import 'user_avatar.dart';
 
 class TopHeader extends StatelessWidget {
@@ -37,13 +37,8 @@ class TopHeader extends StatelessWidget {
           ),
         ),
         if (showProfile) ...[
-          RoundIconButton(
-            icon: Icons.notifications_none,
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-            ),
-          ),
+          // Con punto rojo si hay notificaciones sin leer.
+          const NotificationBell(),
           const SizedBox(width: 10),
           IconButton(
             padding: EdgeInsets.zero,
