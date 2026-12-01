@@ -73,6 +73,28 @@ class NotificationService {
     }
   }
 
+  // misma notificacion para varios usuarios, en lotes de 500 escrituras
+  static Future<void> createForMany(
+    List<String> uids, {
+    required String title,
+    required String body,
+    String type = 'sistema',
+  }) async {
+    for (var i = 0; i < uids.length; i += 500) {
+      final batch = FirebaseFirestore.instance.batch();
+      for (final uid in uids.skip(i).take(500)) {
+        batch.set(_notifications(uid).doc(), {
+          'title': title,
+          'body': body,
+          'type': type,
+          'read': false,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  }
+
   static Map<String, dynamic> welcomeData() => {
     'title': 'Bienvenida',
     'body':

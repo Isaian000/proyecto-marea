@@ -25,7 +25,7 @@ class AppNotification {
   final String id;
   final String title;
   final String body;
-  // diario | foros | comentarios | logro | sistema
+  // diario | foros | comentarios | mensajes | logro | sistema
   final String type;
   final bool read;
   final DateTime createdAt;
@@ -36,6 +36,7 @@ class AppNotification {
     'diario' => Icons.monitor_heart_outlined,
     'foros' => Icons.people_outline,
     'comentarios' => Icons.chat_bubble_outline,
+    'mensajes' => Icons.mail_outline,
     'logro' => Icons.check,
     _ => Icons.notifications_none,
   };

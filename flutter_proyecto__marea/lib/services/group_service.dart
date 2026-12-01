@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/group_models.dart';
+import 'notification_service.dart';
 
 // Todo lo que se lee y se guarda dentro de un grupo (groups/{groupId}/...).
 // Se separa en una clase abstracta para poder probar el provider sin Firebase.
@@ -206,13 +208,56 @@ class FirestoreGroupRepository implements GroupRepository {
     required String uid,
     required String name,
     required String text,
-  }) {
-    return _messages(groupId, directChatId).add({
+  }) async {
+    await _messages(groupId, directChatId).add({
       'text': text,
       'authorId': uid,
       'authorName': name,
       'createdAt': FieldValue.serverTimestamp(),
     });
+    if (directChatId == null) {
+      await _notifyGroup(groupId, uid: uid, name: name, text: text);
+      return;
+    }
+    // avisa al otro usuario del mensaje directo
+    final toUid = directChatId
+        .split('_')
+        .firstWhere((id) => id != uid, orElse: () => uid);
+    if (toUid == uid) return;
+    try {
+      await NotificationService.create(
+        toUid,
+        title: 'Mensaje directo',
+        body: '$name te envió un mensaje: $text',
+        type: 'mensajes',
+      );
+    } catch (e) {
+      debugPrint('No se pudo crear la notificación del mensaje: $e');
+    }
+  }
+
+  // avisa a los miembros del grupo del mensaje en el chat general
+  Future<void> _notifyGroup(
+    String groupId, {
+    required String uid,
+    required String name,
+    required String text,
+  }) async {
+    try {
+      final data = (await _group(groupId).get()).data() ?? {};
+      final memberIds = List<String>.from(data['memberIds'] as List? ?? [])
+        ..remove(uid);
+      if (memberIds.isEmpty) return;
+      final groupName = data['name'] as String? ?? 'tu grupo';
+      await NotificationService.createForMany(
+        memberIds,
+        title: groupName,
+        body: '$name escribió en el chat del grupo: $text',
+        type: 'mensajes',
+      );
+    } catch (e) {
+      debugPrint('No se pudo notificar al grupo: $e');
+    }
   }
 
   // Temas para iniciar la conversación la primera vez que se abre el grupo.
