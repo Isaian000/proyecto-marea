@@ -6,12 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'core/app_navigator.dart';
 import 'services/local_notification_service.dart';
-
 import 'app.dart';
 import 'firebase_options.dart';
 import 'providers/reminder_provider.dart';
-// Ajusta esta ruta según la ubicación real de tu archivo:
-// import 'flows/mental_health_map/screens/firestore_seed_data.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
